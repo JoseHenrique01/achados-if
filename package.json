@@ -1,0 +1,14 @@
+{
+  "name": "achados-if",
+  "version": "1.0.0",
+  "description": "Sistema de achados e perdidos do IF Baiano - Campus Eunápolis (front-end + back-end + banco de dados)",
+  "main": "servidor/servidor.js",
+  "scripts": {
+    "start": "node --no-warnings servidor/servidor.js",
+    "test": "node --no-warnings --test testes/api.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
