@@ -8,7 +8,14 @@
 
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+let DatabaseSync;
+try {
+    ({ DatabaseSync } = require('node:sqlite'));
+} catch (e) {
+    console.error('\nERRO: este projeto precisa do Node.js 22.13 ou mais novo (versão atual: ' + process.version + ').');
+    console.error('Baixe a versão LTS em https://nodejs.org e rode "npm start" de novo.\n');
+    process.exit(1);
+}
 
 const caminho = process.env.BANCO || path.join(__dirname, '..', 'banco', 'achados.db');
 const db = new DatabaseSync(caminho);

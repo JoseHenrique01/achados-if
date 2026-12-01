@@ -15,8 +15,9 @@ let fotoEscolhida = '';              // a foto vira um texto (base64) e vai junt
 
 /* ---------- Início: confere login e, no modo edição, preenche o formulário ---------- */
 async function iniciar() {
+    let usuario;
     try {
-        await exigirLogin();
+        usuario = await exigirLogin();
     } catch (e) {
         return;
     }
@@ -25,6 +26,13 @@ async function iniciar() {
 
     try {
         const item = await api('GET', '/itens/' + idEditando);
+
+        // Só o dono pode editar (o servidor também bloqueia, com erro 403)
+        if (item.usuarioId !== usuario.id) {
+            alert('Você só pode editar itens cadastrados por você.');
+            window.location.href = 'meus-itens.html';
+            return;
+        }
 
         document.getElementById('titulo-pagina').textContent = 'Editar item';
         document.querySelector('input[value="' + item.situacao + '"]').checked = true;

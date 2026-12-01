@@ -39,6 +39,8 @@ npm start       # sobe o servidor
 
 Abra **http://localhost:3000** no navegador.
 
+> ⚠️ Não abra os arquivos `.html` com duplo clique: as páginas precisam do servidor (`npm start`) para acessar o banco de dados.
+
 Na primeira execução o banco é criado sozinho, já com dados de exemplo:
 
 | Usuário | E-mail | Senha |
