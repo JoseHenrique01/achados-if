@@ -136,3 +136,83 @@ test('Logout invalida o token -> 401 depois', async function () {
     const r = await chamar('GET', '/eu', null, tokenMaria);
     assert.strictEqual(r.status, 401);
 });
+
+/* ---------- Reivindicação + CAENS ---------- */
+let tokenServidora, tokenCaens, tokenMaria2, idPedidoAluno, idPedidoMaria;
+
+test('Logins da servidora, da CAENS e da Maria', async function () {
+    tokenServidora = (await chamar('POST', '/login', { email: 'servidor@if.edu.br', senha: '12345678' })).dados.token;
+    const caens = await chamar('POST', '/login', { email: 'caens@if.edu.br', senha: '12345678' });
+    assert.strictEqual(caens.dados.usuario.perfil, 'caens');
+    tokenCaens = caens.dados.token;
+    tokenMaria2 = (await chamar('POST', '/login', { email: 'maria@if.edu.br', senha: 'senhaforte' })).dados.token;
+});
+
+test('Reivindicar o próprio item -> 403', async function () {
+    const r = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: 'É minha calculadora, tem adesivo.' }, tokenServidora);
+    assert.strictEqual(r.status, 403);
+});
+
+test('Reivindicar com mensagem vazia -> 400', async function () {
+    const r = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: '' }, tokenAluno);
+    assert.strictEqual(r.status, 400);
+});
+
+test('Reivindicar item de outra pessoa -> 201 pendente e item "em análise"', async function () {
+    const r = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: 'É minha: tem adesivo de Edificações na tampa.' }, tokenAluno);
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(r.dados.status, 'pendente');
+    idPedidoAluno = r.dados.id;
+    const item = await chamar('GET', '/itens/1', null, tokenAluno);
+    assert.strictEqual(item.dados.pendentes, 1);
+});
+
+test('Reivindicação duplicada -> 409', async function () {
+    const r = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: 'De novo, é minha calculadora.' }, tokenAluno);
+    assert.strictEqual(r.status, 409);
+});
+
+test('Usuário comum no painel da CAENS -> 403', async function () {
+    const r = await chamar('GET', '/caens/reivindicacoes', null, tokenAluno);
+    assert.strictEqual(r.status, 403);
+});
+
+test('CAENS vê as pendentes', async function () {
+    const pedidoMaria = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: 'Acho que é minha, é preta.' }, tokenMaria2);
+    idPedidoMaria = pedidoMaria.dados.id;
+    const r = await chamar('GET', '/caens/reivindicacoes?status=pendente', null, tokenCaens);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.dados.some(function (p) { return p.id === idPedidoAluno; }));
+});
+
+test('Entregar sem aprovar -> 400', async function () {
+    const r = await chamar('PUT', '/caens/reivindicacoes/' + idPedidoAluno, { acao: 'entregar' }, tokenCaens);
+    assert.strictEqual(r.status, 400);
+});
+
+test('Recusar sem motivo -> 400', async function () {
+    const r = await chamar('PUT', '/caens/reivindicacoes/' + idPedidoMaria, { acao: 'recusar' }, tokenCaens);
+    assert.strictEqual(r.status, 400);
+});
+
+test('CAENS aprova -> solicitante vê "aprovada"', async function () {
+    const r = await chamar('PUT', '/caens/reivindicacoes/' + idPedidoAluno, { acao: 'aprovar' }, tokenCaens);
+    assert.strictEqual(r.status, 200);
+    const minhas = await chamar('GET', '/reivindicacoes/minhas', null, tokenAluno);
+    assert.strictEqual(minhas.dados.find(function (p) { return p.id === idPedidoAluno; }).status, 'aprovada');
+});
+
+test('CAENS confirma entrega -> item devolvido e outros pedidos recusados', async function () {
+    const r = await chamar('PUT', '/caens/reivindicacoes/' + idPedidoAluno, { acao: 'entregar' }, tokenCaens);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.dados.status, 'entregue');
+    const item = await chamar('GET', '/itens/1', null, tokenAluno);
+    assert.strictEqual(item.dados.devolvido, true);
+    const daMaria = await chamar('GET', '/reivindicacoes/minhas', null, tokenMaria2);
+    assert.strictEqual(daMaria.dados.find(function (p) { return p.id === idPedidoMaria; }).status, 'recusada');
+});
+
+test('Reivindicar item já devolvido -> 400', async function () {
+    const r = await chamar('POST', '/itens/1/reivindicacoes', { mensagem: 'Quero essa calculadora também.' }, tokenMaria2);
+    assert.strictEqual(r.status, 400);
+});

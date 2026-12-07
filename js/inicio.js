@@ -27,6 +27,7 @@ function criarCard(item) {
                 <span class="etiqueta etiqueta-branca item-categoria">${escaparHtml(item.categoria)}</span>
             </div>
             <div class="item-corpo">
+                ${item.pendentes ? `<p style="margin-bottom:6px">${etiquetaAnalise(item)}</p>` : ""}
                 <h3>${escaparHtml(item.titulo)}</h3>
                 <p class="item-descricao">${escaparHtml(item.descricao)}</p>
                 <p class="item-dado"><span class="icone">location_on</span> ${escaparHtml(item.local)}</p>

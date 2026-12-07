@@ -23,7 +23,7 @@ app.use('/js', express.static(path.join(raiz, 'js')));
 app.use('/imagens', express.static(path.join(raiz, 'imagens')));
 app.get(['/', '/:pagina.html'], function (req, res) {
     const pagina = req.params.pagina || 'index';
-    const permitidas = ['index', 'login', 'cadastro', 'inicio', 'detalhes', 'cadastrar-item', 'meus-itens'];
+    const permitidas = ['index', 'login', 'cadastro', 'inicio', 'detalhes', 'cadastrar-item', 'meus-itens', 'caens', 'guia'];
     if (!permitidas.includes(pagina)) return res.status(404).send('Página não encontrada');
     res.sendFile(path.join(raiz, pagina + '.html'));
 });
@@ -44,7 +44,7 @@ function erro(res, status, mensagem) {
 
 // Dados públicos do usuário (nunca devolve o hash da senha)
 function usuarioPublico(u) {
-    return { id: u.id, nome: u.nome, matricula: u.matricula, email: u.email };
+    return { id: u.id, nome: u.nome, matricula: u.matricula, email: u.email, perfil: u.perfil };
 }
 
 // Converte a linha do banco no formato que o front-end usa
@@ -61,7 +61,8 @@ function formatarItem(linha) {
         devolvido: linha.devolvido === 1,
         usuarioId: linha.usuario_id,
         nomeDono: linha.nome_dono,
-        emailDono: linha.email_dono
+        emailDono: linha.email_dono,
+        pendentes: linha.pendentes
     };
 }
 
@@ -142,8 +143,10 @@ app.get('/api/eu', exigirToken, function (req, res) {
 
 /* ======================= ITENS (CRUD) ======================= */
 
+// "pendentes" = solicitações ainda em andamento na CAENS (pendente ou aprovada)
 const SELECT_ITENS = `
-    SELECT i.*, u.nome AS nome_dono, u.email AS email_dono
+    SELECT i.*, u.nome AS nome_dono, u.email AS email_dono,
+        (SELECT COUNT(*) FROM reivindicacoes r WHERE r.item_id = i.id AND r.status IN ('pendente', 'aprovada')) AS pendentes
     FROM itens i JOIN usuarios u ON u.id = i.usuario_id
 `;
 
@@ -234,6 +237,14 @@ app.put('/api/itens/:id', exigirToken, function (req, res) {
         WHERE id = ?
     `).run(d.titulo, d.situacao, d.categoria, d.local, d.data, d.descricao, d.foto, devolvido, item.id);
 
+    // Encerrou o item: pedidos que ainda estavam na CAENS são recusados
+    if (devolvido === 1 && item.devolvido === 0) {
+        db.prepare(`
+            UPDATE reivindicacoes SET status = 'recusada', resposta = 'O item foi encerrado por quem o cadastrou (já devolvido).', atualizado_em = datetime('now', 'localtime')
+            WHERE item_id = ? AND status IN ('pendente', 'aprovada')
+        `).run(item.id);
+    }
+
     res.json(formatarItem(db.prepare(SELECT_ITENS + ' WHERE i.id = ?').get(item.id)));
 });
 
@@ -244,6 +255,115 @@ app.delete('/api/itens/:id', exigirToken, function (req, res) {
 
     db.prepare('DELETE FROM itens WHERE id = ?').run(item.id);
     res.json({ ok: true });
+});
+
+
+/* ======================= REIVINDICAÇÕES (fluxo com a CAENS) =======================
+   1. Usuário pede o item (POST)            -> status "pendente", CAENS vê no painel
+   2. CAENS aprova ou recusa                -> "aprovada" (retirar na Sala 104) | "recusada"
+   3. CAENS confirma a entrega no balcão    -> "entregue", item vira devolvido e
+                                               as outras solicitações do item são recusadas */
+
+const SELECT_REIVINDICACOES = `
+    SELECT r.*, i.titulo AS item_titulo, i.foto AS item_foto, i.situacao AS item_situacao,
+           i.local AS item_local, i.data AS item_data, i.devolvido AS item_devolvido,
+           u.nome AS solicitante_nome, u.matricula AS solicitante_matricula, u.email AS solicitante_email
+    FROM reivindicacoes r
+    JOIN itens i ON i.id = r.item_id
+    JOIN usuarios u ON u.id = r.usuario_id
+`;
+
+function formatarReivindicacao(r) {
+    return {
+        id: r.id,
+        itemId: r.item_id,
+        tipo: r.tipo,
+        mensagem: r.mensagem,
+        status: r.status,
+        resposta: r.resposta,
+        criadoEm: r.criado_em,
+        atualizadoEm: r.atualizado_em,
+        item: {
+            titulo: r.item_titulo, foto: r.item_foto, situacao: r.item_situacao,
+            local: r.item_local, data: r.item_data, devolvido: r.item_devolvido === 1
+        },
+        solicitante: { nome: r.solicitante_nome, matricula: r.solicitante_matricula, email: r.solicitante_email }
+    };
+}
+
+// Só a conta da CAENS passa
+function exigirCaens(req, res, next) {
+    if (req.usuario.perfil !== 'caens') return erro(res, 403, 'Área restrita à CAENS.');
+    next();
+}
+
+// Usuário pede o item: "é meu" (item encontrado) ou "encontrei" (item perdido)
+app.post('/api/itens/:id/reivindicacoes', exigirToken, function (req, res) {
+    const item = db.prepare('SELECT * FROM itens WHERE id = ?').get(Number(req.params.id));
+    if (!item) return erro(res, 404, 'Item não encontrado.');
+    if (item.devolvido) return erro(res, 400, 'Este item já foi devolvido.');
+    if (item.usuario_id === req.usuario.id) return erro(res, 403, 'Você não pode reivindicar um item que você mesmo cadastrou.');
+
+    const mensagem = texto(req.body.mensagem);
+    if (mensagem.length < 10) return erro(res, 400, 'Descreva o item com pelo menos 10 caracteres para a CAENS conferir.');
+
+    const jaPediu = db.prepare(`
+        SELECT id FROM reivindicacoes WHERE item_id = ? AND usuario_id = ? AND status IN ('pendente', 'aprovada')
+    `).get(item.id, req.usuario.id);
+    if (jaPediu) return erro(res, 409, 'Você já tem uma solicitação em andamento para este item.');
+
+    const tipo = item.situacao === 'perdido' ? 'encontrei' : 'dono';
+    const resultado = db.prepare('INSERT INTO reivindicacoes (item_id, usuario_id, tipo, mensagem) VALUES (?, ?, ?, ?)')
+        .run(item.id, req.usuario.id, tipo, mensagem);
+
+    const linha = db.prepare(SELECT_REIVINDICACOES + ' WHERE r.id = ?').get(resultado.lastInsertRowid);
+    res.status(201).json(formatarReivindicacao(linha));
+});
+
+// Solicitações feitas pelo usuário logado
+app.get('/api/reivindicacoes/minhas', exigirToken, function (req, res) {
+    const linhas = db.prepare(SELECT_REIVINDICACOES + ' WHERE r.usuario_id = ? ORDER BY r.id DESC').all(req.usuario.id);
+    res.json(linhas.map(formatarReivindicacao));
+});
+
+// Painel da CAENS: lista (filtro opcional ?status=pendente)
+app.get('/api/caens/reivindicacoes', exigirToken, exigirCaens, function (req, res) {
+    const status = texto(req.query.status);
+    const linhas = status
+        ? db.prepare(SELECT_REIVINDICACOES + ' WHERE r.status = ? ORDER BY r.id DESC').all(status)
+        : db.prepare(SELECT_REIVINDICACOES + ' ORDER BY r.id DESC').all();
+    res.json(linhas.map(formatarReivindicacao));
+});
+
+// CAENS decide: { acao: 'aprovar' | 'recusar' | 'entregar', resposta }
+app.put('/api/caens/reivindicacoes/:id', exigirToken, exigirCaens, function (req, res) {
+    const r = db.prepare('SELECT * FROM reivindicacoes WHERE id = ?').get(Number(req.params.id));
+    if (!r) return erro(res, 404, 'Solicitação não encontrada.');
+
+    const acao = texto(req.body.acao);
+    const resposta = texto(req.body.resposta);
+    const atualizar = db.prepare("UPDATE reivindicacoes SET status = ?, resposta = ?, atualizado_em = datetime('now', 'localtime') WHERE id = ?");
+
+    if (acao === 'aprovar') {
+        if (r.status !== 'pendente') return erro(res, 400, 'Só é possível aprovar solicitações pendentes.');
+        atualizar.run('aprovada', resposta || 'Aprovada! Retire o item na CAENS (Bloco Central, Sala 104), de seg a sex, das 08h às 18h, com um documento com foto.', r.id);
+    } else if (acao === 'recusar') {
+        if (!['pendente', 'aprovada'].includes(r.status)) return erro(res, 400, 'Esta solicitação já foi finalizada.');
+        if (!resposta) return erro(res, 400, 'Informe o motivo da recusa.');
+        atualizar.run('recusada', resposta, r.id);
+    } else if (acao === 'entregar') {
+        if (r.status !== 'aprovada') return erro(res, 400, 'Aprove a solicitação antes de confirmar a entrega.');
+        atualizar.run('entregue', resposta || 'Item entregue na CAENS.', r.id);
+        db.prepare('UPDATE itens SET devolvido = 1 WHERE id = ?').run(r.item_id);
+        db.prepare(`
+            UPDATE reivindicacoes SET status = 'recusada', resposta = 'O item já foi entregue a outra pessoa.', atualizado_em = datetime('now', 'localtime')
+            WHERE item_id = ? AND id <> ? AND status IN ('pendente', 'aprovada')
+        `).run(r.item_id, r.id);
+    } else {
+        return erro(res, 400, 'Ação inválida.');
+    }
+
+    res.json(formatarReivindicacao(db.prepare(SELECT_REIVINDICACOES + ' WHERE r.id = ?').get(r.id)));
 });
 
 

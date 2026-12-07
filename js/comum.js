@@ -91,7 +91,33 @@ async function exigirLogin() {
     const linkSair = document.querySelector('.usuario a');
     if (linkSair) linkSair.addEventListener('click', sair);
 
+    // Conta da CAENS: aparece o link do painel com o número de pedidos pendentes
+    if (usuario.perfil === 'caens') {
+        adicionarLinkCaens();
+    }
+
     return usuario;
+}
+
+async function adicionarLinkCaens() {
+    const menu = document.querySelector('.menu');
+    if (!menu) return;
+
+    const link = document.createElement('a');
+    link.href = 'caens.html';
+    link.innerHTML = '<span class="icone">admin_panel_settings</span> Painel CAENS';
+    if (window.location.pathname.endsWith('caens.html')) {
+        menu.querySelectorAll('a').forEach(function (a) { a.classList.remove('ativo'); });
+        link.classList.add('ativo');
+    }
+    menu.appendChild(link);
+
+    try {
+        const pendentes = await api('GET', '/caens/reivindicacoes?status=pendente');
+        if (pendentes.length > 0) {
+            link.innerHTML += ' <span class="menu-contador">' + pendentes.length + '</span>';
+        }
+    } catch (e) { /* sem contador */ }
 }
 
 
@@ -131,6 +157,30 @@ function etiquetaSituacao(item) {
         return '<span class="etiqueta etiqueta-perdido"><span class="icone">error</span> Perdido</span>';
     }
     return '<span class="etiqueta etiqueta-encontrado"><span class="icone">check_circle</span> Encontrado</span>';
+}
+
+// Etiqueta "Em análise na CAENS" para itens com solicitações em andamento
+function etiquetaAnalise(item) {
+    if (!item.pendentes || item.devolvido) return '';
+    return '<span class="etiqueta etiqueta-analise"><span class="icone">hourglass_top</span> Em análise na CAENS</span>';
+}
+
+// Etiqueta do status de uma solicitação (reivindicação)
+function etiquetaSolicitacao(status) {
+    const tipos = {
+        pendente: ['etiqueta-analise', 'hourglass_top', 'Aguardando CAENS'],
+        aprovada: ['etiqueta-aprovada', 'thumb_up', 'Aprovada - retirar na Sala 104'],
+        recusada: ['etiqueta-recusada', 'block', 'Recusada'],
+        entregue: ['etiqueta-entregue', 'task_alt', 'Entregue']
+    };
+    const t = tipos[status];
+    return '<span class="etiqueta ' + t[0] + '"><span class="icone">' + t[1] + '</span> ' + t[2] + '</span>';
+}
+
+// "2026-12-07 14:30:00" -> "07/12/2026 14:30"
+function formatarDataHora(texto) {
+    const [data, hora] = texto.split(' ');
+    return formatarData(data) + (hora ? ' ' + hora.slice(0, 5) : '');
 }
 
 // Liga o ícone de "olho" dos campos de senha para mostrar/esconder o texto

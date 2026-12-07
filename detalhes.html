@@ -11,6 +11,7 @@
 
     <link rel="stylesheet" href="css/global.css">
     <link rel="stylesheet" href="css/detalhes.css">
+    <link rel="stylesheet" href="css/fluxo.css">
     <link rel="stylesheet" href="css/responsivo.css">
 </head>
 <body>
@@ -134,9 +135,10 @@
                 <div class="aviso aviso-retirada">
                     <span class="icone">verified_user</span>
                     <p>
-                        <strong>Instrução para retirada:</strong>
-                        Para retirar o item, apresente documento com foto e comprove
-                        posse (ou características específicas) na Sala 104.
+                        <strong>Como funciona a retirada:</strong>
+                        1) Envie a reivindicação descrevendo o item. 2) A CAENS confere e aprova.
+                        3) Retire na Sala 104 com documento com foto. Acompanhe em "Meus itens".
+                        <a href="guia.html">Ver guia completo</a>
                     </p>
                 </div>
             </section>
@@ -150,12 +152,39 @@
             <p>© 2024 Instituto Federal - Sistema Institucional de Achados e Perdidos. Todos os direitos reservados.</p>
         </div>
         <nav class="rodape-links">
-            <a href="#">Termos de Uso</a>
-            <a href="#">Privacidade</a>
-            <a href="#">Guia de Retirada</a>
-            <a href="#">Contato da Reitoria</a>
+            <a href="guia.html#termos">Termos de Uso</a>
+            <a href="guia.html#termos">Privacidade</a>
+            <a href="guia.html">Guia de Retirada</a>
+            <a href="mailto:caens@if.edu.br">Contato da CAENS</a>
         </nav>
     </footer>
+
+    <!-- =========================================================
+         JANELA DE REIVINDICAÇÃO
+         Aberta pelo js/detalhes.js. O pedido vai para a CAENS, que
+         confere a descrição e libera (ou não) a retirada na Sala 104.
+         ========================================================= -->
+    <div id="modal-reivindicar" class="modal-fundo">
+        <form class="modal" id="form-reivindicar">
+            <div class="modal-topo">
+                <span class="modal-icone-verde"><span class="icone">back_hand</span></span>
+                <div>
+                    <h2 id="modal-titulo">Reivindicar este item</h2>
+                    <p id="modal-subtitulo">Seu pedido será enviado para a CAENS conferir.</p>
+                </div>
+                <span class="modal-fechar" id="fechar-modal" title="Fechar"><span class="icone">close</span></span>
+            </div>
+
+            <textarea id="mensagem-reivindicacao" maxlength="500"
+                placeholder="Descreva detalhes que só o dono sabe: cor, marca, adesivos, conteúdo, arranhões..."></textarea>
+            <p class="modal-dica" id="modal-dica">Mínimo de 10 caracteres. A CAENS usa essa descrição para confirmar que o item é seu.</p>
+
+            <div class="modal-botoes">
+                <button type="button" class="botao botao-contorno" id="cancelar-modal">Cancelar</button>
+                <button type="submit" class="botao botao-principal"><span class="icone">send</span> Enviar para a CAENS</button>
+            </div>
+        </form>
+    </div>
 
     <!-- JavaScript: primeiro o comum (usado por todas as páginas), depois o da página -->
     <script src="js/comum.js"></script>

@@ -52,7 +52,27 @@ db.exec(`
         usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
         criado_em   TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- Pedidos de "é meu" / "encontrei" que a CAENS analisa
+    CREATE TABLE IF NOT EXISTS reivindicacoes (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id       INTEGER NOT NULL REFERENCES itens(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        tipo          TEXT NOT NULL CHECK (tipo IN ('dono', 'encontrei')),
+        mensagem      TEXT NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'aprovada', 'recusada', 'entregue')),
+        resposta      TEXT NOT NULL DEFAULT '',
+        criado_em     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        atualizado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
 `);
+
+// Perfil do usuário: 'usuario' (aluno/servidor) ou 'caens' (Central de Achados).
+// Bancos criados antes desta versão não têm a coluna, então ela é adicionada.
+const colunas = db.prepare('PRAGMA table_info(usuarios)').all().map(function (c) { return c.name; });
+if (!colunas.includes('perfil')) {
+    db.exec("ALTER TABLE usuarios ADD COLUMN perfil TEXT NOT NULL DEFAULT 'usuario' CHECK (perfil IN ('usuario', 'caens'))");
+}
 
 
 /* ---------- Senhas (hash com scrypt + salt aleatório) ---------- */
@@ -101,6 +121,17 @@ if (totalUsuarios === 0) {
     exemplos.forEach(function (item) {
         inserirItem.run(...item);
     });
+
+    // Uma solicitação pendente de exemplo: a servidora diz que o Caderno (item 10, do aluno) é dela
+    db.prepare("INSERT INTO reivindicacoes (item_id, usuario_id, tipo, mensagem) VALUES (?, ?, 'dono', ?)")
+        .run(10, servidora, 'É meu caderno: tem meu nome escrito na contracapa e um marcador amarelo na página de grafos.');
+}
+
+// Conta da CAENS (criada também em bancos antigos que ainda não a têm)
+const temCaens = db.prepare("SELECT id FROM usuarios WHERE email = 'caens@if.edu.br'").get();
+if (!temCaens) {
+    db.prepare("INSERT INTO usuarios (nome, matricula, email, senha_hash, perfil) VALUES (?, ?, ?, ?, 'caens')")
+        .run('CAENS - Central de Achados', 'CAENS', 'caens@if.edu.br', gerarHash('12345678'));
 }
 
 module.exports = { db, gerarHash, conferirSenha };

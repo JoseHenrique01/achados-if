@@ -36,3 +36,9 @@ formLogin.addEventListener('submit', async function (evento) {
 });
 
 ativarMostrarSenha();
+
+// Não há envio de e-mail: a redefinição é feita pessoalmente na CAENS
+document.getElementById('esqueci-senha').addEventListener('click', function (evento) {
+    evento.preventDefault();
+    alert('Para redefinir sua senha, procure a CAENS (Bloco Central, Sala 104), de segunda a sexta, das 08h às 18h, com um documento com foto.\n\nDúvidas: caens@if.edu.br');
+});

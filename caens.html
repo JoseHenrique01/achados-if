@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel CAENS - Achados IF</title>
+
+    <!-- Fonte Inter e ícones do Google -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined">
+
+    <link rel="stylesheet" href="css/global.css">
+    <link rel="stylesheet" href="css/meus-itens.css">
+    <link rel="stylesheet" href="css/fluxo.css">
+    <link rel="stylesheet" href="css/responsivo.css">
+</head>
+<body>
+
+    <!-- ===== CABEÇALHO DO SISTEMA ===== -->
+    <header class="cabecalho-sistema">
+        <div class="logo">
+            <div class="logo-icone"><span class="icone">manage_search</span></div>
+            <div>
+                <p class="logo-nome">Achados IF</p>
+                <p class="logo-subtitulo">Rede Federal de Educação</p>
+            </div>
+        </div>
+
+        <!-- O link "Painel CAENS" é adicionado pelo js/comum.js -->
+        <nav class="menu">
+            <a href="inicio.html"><span class="icone">home</span> Início</a>
+            <a href="meus-itens.html"><span class="icone">inventory_2</span> Meus itens</a>
+        </nav>
+
+        <div class="usuario">
+            <div class="usuario-campus">
+                <span class="icone">school</span> CAENS
+            </div>
+            <a href="login.html"><span class="icone">logout</span> Sair</a>
+        </div>
+    </header>
+
+    <!-- ===== CONTEÚDO PRINCIPAL ===== -->
+    <main class="conteudo">
+
+        <section class="pagina-topo">
+            <div>
+                <span class="etiqueta"><span class="icone">admin_panel_settings</span> Acesso restrito - CAENS</span>
+                <h1 class="pagina-titulo">Painel da CAENS</h1>
+                <p class="pagina-descricao">Confira as reivindicações enviadas pelos usuários, aprove ou recuse, e confirme a entrega quando a pessoa retirar o item na Sala 104.</p>
+            </div>
+        </section>
+
+        <!-- Números rápidos -->
+        <section class="painel-resumo">
+            <div class="cartao painel-numero"><strong id="num-pendentes">0</strong><span>Aguardando análise</span></div>
+            <div class="cartao painel-numero"><strong id="num-aprovadas">0</strong><span>Aprovadas, aguardando retirada</span></div>
+            <div class="cartao painel-numero"><strong id="num-finalizadas">0</strong><span>Finalizadas</span></div>
+        </section>
+
+        <section class="cartao lista-cartao">
+            <div class="lista-topo">
+                <div class="abas">
+                    <a href="#" class="aba ativa" data-aba="pendente">Pendentes <span class="contador" id="contador-pendente">0</span></a>
+                    <a href="#" class="aba" data-aba="aprovada">Aprovadas <span class="contador" id="contador-aprovada">0</span></a>
+                    <a href="#" class="aba" data-aba="finalizadas">Finalizadas <span class="contador" id="contador-finalizadas">0</span></a>
+                </div>
+            </div>
+
+            <!-- Preenchido pelo js/caens.js -->
+            <div id="lista-solicitacoes"></div>
+        </section>
+
+        <div class="aviso aviso-diretrizes">
+            <span class="aviso-icone"><span class="icone">verified_user</span></span>
+            <p>
+                <strong>Como conferir uma reivindicação</strong>
+                Compare a descrição do solicitante com o objeto guardado (marcas, adesivos, conteúdo). Ao aprovar, a pessoa
+                é avisada para retirar o item na Sala 104 com documento com foto. Na retirada, confira o documento e clique
+                em "Confirmar entrega": o item sai do catálogo e os outros pedidos do mesmo item são recusados automaticamente.
+            </p>
+        </div>
+    </main>
+
+    <!-- ===== RODAPÉ ===== -->
+    <footer class="rodape">
+        <div class="rodape-logo">
+            <strong>Achados<br>IF</strong>
+            <p>© 2024 Instituto Federal - Sistema Institucional de Achados e Perdidos. Todos os direitos reservados.</p>
+        </div>
+        <nav class="rodape-links">
+            <a href="guia.html#termos">Termos de Uso</a>
+            <a href="guia.html">Guia de Retirada</a>
+        </nav>
+    </footer>
+
+    <script src="js/comum.js"></script>
+    <script src="js/caens.js"></script>
+
+</body>
+</html>

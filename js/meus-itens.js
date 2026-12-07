@@ -1,20 +1,24 @@
 /* =========================================================================
    MEUS ITENS - lista os itens do usuário logado (API), com abas, busca,
-   "marcar como devolvido" (PUT) e exclusão (DELETE)
+   "encerrar" (PUT), exclusão (DELETE) e a aba "Minhas solicitações"
+   (pedidos de reivindicação que o usuário enviou para a CAENS)
    ========================================================================= */
 
 const lista = document.getElementById('lista-itens');
 const campoBusca = document.getElementById('busca-meus-itens');
 
-let abaAtual = 'ativos';      // 'ativos' | 'devolvidos'
+let abaAtual = 'ativos';      // 'ativos' | 'devolvidos' | 'solicitacoes'
 let idParaExcluir = null;     // guarda qual item a janela de exclusão vai apagar
 let itens = [];               // itens do usuário, carregados do servidor
+let solicitacoes = [];        // reivindicações feitas pelo usuário
 
 
-/* ---------- Busca no servidor só os itens de quem está logado ---------- */
+/* ---------- Busca no servidor os itens e as solicitações de quem está logado ---------- */
 async function carregarItens() {
     try {
-        itens = await api('GET', '/itens?meus=1');
+        const respostas = await Promise.all([api('GET', '/itens?meus=1'), api('GET', '/reivindicacoes/minhas')]);
+        itens = respostas[0];
+        solicitacoes = respostas[1];
         mostrarItens();
     } catch (e) {
         lista.innerHTML = '<p class="lista-vazia">' + escaparHtml(e.message) + '</p>';
@@ -24,14 +28,19 @@ async function carregarItens() {
 
 /* ---------- Monta o HTML de UM item da lista ---------- */
 function criarLinha(item) {
-    const estado = item.devolvido
-        ? '<span class="etiqueta etiqueta-encontrado"><span class="icone">task_alt</span> Devolvido</span>'
-        : '<span class="etiqueta etiqueta-aguardando"><span class="icone">schedule</span> Aguardando dono</span>';
+    let estado = '<span class="etiqueta etiqueta-aguardando"><span class="icone">schedule</span> Aguardando dono</span>';
+    if (item.devolvido) estado = '<span class="etiqueta etiqueta-encontrado"><span class="icone">task_alt</span> Devolvido</span>';
+    else if (item.pendentes) estado = etiquetaAnalise(item);
 
-    // Item já devolvido não precisa do botão "Marcar como devolvido"
+    // Aviso para quem cadastrou: alguém pediu este item
+    const avisoPedidos = !item.devolvido && item.pendentes
+        ? `<p class="aviso-solicitacao"><span class="icone">notifications_active</span> ${item.pendentes} solicitação(ões) em análise na CAENS</p>`
+        : '';
+
+    // Item já devolvido não precisa do botão de encerrar
     const botaoDevolvido = item.devolvido
         ? ''
-        : `<a href="#" class="botao botao-principal botao-pequeno" data-devolver="${item.id}"><span class="icone">check_circle</span> Marcar como devolvido</a>`;
+        : `<a href="#" class="botao botao-principal botao-pequeno" data-devolver="${item.id}"><span class="icone">check_circle</span> Encerrar (já foi devolvido)</a>`;
 
     return `
         <article class="meu-item">
@@ -50,6 +59,7 @@ function criarLinha(item) {
                     <span><span class="icone">location_on</span> ${escaparHtml(item.local)}</span>
                     <span><span class="icone">calendar_today</span> Ocorrido em ${formatarData(item.data)}</span>
                 </p>
+                ${avisoPedidos}
             </div>
             <div class="meu-item-acoes">
                 <div class="acoes-linha">
@@ -57,6 +67,31 @@ function criarLinha(item) {
                     <a href="#modal-excluir" class="botao-lixeira" title="Excluir" data-excluir="${item.id}"><span class="icone">delete</span></a>
                 </div>
                 ${botaoDevolvido}
+            </div>
+        </article>
+    `;
+}
+
+
+/* ---------- Monta o HTML de UMA solicitação enviada para a CAENS ---------- */
+function criarSolicitacao(s) {
+    const tipo = s.tipo === 'encontrei' ? 'Encontrei este item' : 'Este item é meu';
+    const resposta = s.resposta
+        ? `<p class="solicitacao-resposta"><b>Resposta da CAENS:</b> ${escaparHtml(s.resposta)}</p>`
+        : '<p class="solicitacao-resposta">A CAENS ainda vai analisar seu pedido. Você será avisado aqui.</p>';
+
+    return `
+        <article class="solicitacao">
+            <div class="solicitacao-imagem"><img src="${escaparHtml(s.item.foto || FOTO_PADRAO)}" alt=""></div>
+            <div class="solicitacao-info">
+                <p class="solicitacao-topo">
+                    ${etiquetaSolicitacao(s.status)}
+                    <span>Pedido #${s.id} • enviado em ${formatarDataHora(s.criadoEm)}</span>
+                </p>
+                <h3><a href="detalhes.html?id=${s.itemId}">${escaparHtml(s.item.titulo)}</a></h3>
+                <p class="solicitacao-campo"><small>${tipo} - sua descrição</small></p>
+                <p class="solicitacao-mensagem">${escaparHtml(s.mensagem)}</p>
+                ${resposta}
             </div>
         </article>
     `;
@@ -72,6 +107,17 @@ function mostrarItens() {
 
     document.getElementById('contador-ativos').textContent = ativos.length;
     document.getElementById('contador-devolvidos').textContent = devolvidos.length;
+    document.getElementById('contador-solicitacoes').textContent = solicitacoes.length;
+
+    if (abaAtual === 'solicitacoes') {
+        const filtradas = solicitacoes.filter(function (s) {
+            return s.item.titulo.toLowerCase().includes(texto);
+        });
+        lista.innerHTML = filtradas.length === 0
+            ? '<p class="lista-vazia">Você ainda não reivindicou nenhum item. Abra um item no catálogo e clique em "Reivindicar".</p>'
+            : filtradas.map(criarSolicitacao).join('');
+        return;
+    }
 
     const daAba = abaAtual === 'ativos' ? ativos : devolvidos;
     const filtrados = daAba.filter(function (item) {
@@ -87,20 +133,28 @@ function mostrarItens() {
 
 
 /* ---------- Abas ---------- */
+function trocarAba(nome) {
+    document.querySelectorAll('.aba').forEach(function (a) {
+        a.classList.toggle('ativa', a.dataset.aba === nome);
+    });
+    abaAtual = nome;
+    mostrarItens();
+}
+
 document.querySelectorAll('.aba').forEach(function (aba) {
     aba.addEventListener('click', function (evento) {
         evento.preventDefault();
-
-        document.querySelectorAll('.aba').forEach(function (a) {
-            a.classList.remove('ativa');
-        });
-        aba.classList.add('ativa');
-
-        abaAtual = aba.dataset.aba;
-        mostrarItens();
+        trocarAba(aba.dataset.aba);
     });
 });
 
+// meus-itens.html#solicitacoes já abre a aba das solicitações
+if (window.location.hash === '#solicitacoes') {
+    abaAtual = 'solicitacoes';
+    document.querySelectorAll('.aba').forEach(function (a) {
+        a.classList.toggle('ativa', a.dataset.aba === 'solicitacoes');
+    });
+}
 
 /* ---------- Busca (filtra enquanto digita) ---------- */
 campoBusca.addEventListener('input', mostrarItens);

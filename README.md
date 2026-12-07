@@ -12,8 +12,23 @@ Hoje, quando alguém perde ou encontra um objeto no campus, o aviso circula em g
 ## 2. Solução
 Um site único, com login institucional, que:
 - reúne todos os itens **perdidos** e **encontrados** num catálogo com busca e filtros (situação e categoria);
-- deixa cada usuário **cadastrar, editar, marcar como devolvido e excluir** os itens que publicou;
-- mostra os detalhes de cada item (local, data, foto, quem cadastrou) com um botão para entrar em contato.
+- deixa cada usuário **cadastrar, editar, encerrar e excluir** os itens que publicou;
+- mostra os detalhes de cada item (local, data, foto, quem cadastrou) com um botão para entrar em contato;
+- permite **reivindicar** um item ("é meu" ou "encontrei"). O pedido vai para a **CAENS** (Central de Achados do campus), que confere, aprova ou recusa e registra a entrega na Sala 104.
+
+### Fluxo de reivindicação
+```
+Usuário: "Reivindicar" + descrição  ──►  pedido PENDENTE  ──►  item fica "Em análise na CAENS"
+                                               │
+                     CAENS (Painel, com contador no menu)
+                      ├── Recusar (com motivo)  ──►  RECUSADA  (usuário vê o motivo)
+                      └── Aprovar               ──►  APROVADA  (usuário: "retire na Sala 104 com documento")
+                                                        │
+                                  CAENS: "Confirmar entrega"  ──►  ENTREGUE
+                                         item vira devolvido (sai do catálogo)
+                                         e os outros pedidos do item são recusados
+```
+O usuário acompanha tudo em **Meus itens → Minhas solicitações**. Quem cadastrou o item vê o aviso "N solicitação(ões) em análise".
 
 ## 3. Tecnologias
 | Camada | Tecnologia |
@@ -47,6 +62,7 @@ Na primeira execução o banco é criado sozinho, já com dados de exemplo:
 |---|---|---|
 | Aluno Demonstração | `aluno@if.edu.br` | `12345678` |
 | Profª. Helena Souza | `servidor@if.edu.br` | `12345678` |
+| **CAENS** (Painel de reivindicações) | `caens@if.edu.br` | `12345678` |
 
 Para rodar os testes automáticos: `npm test`
 
@@ -57,7 +73,7 @@ Para zerar o banco, apague o arquivo `banco/achados.db` e rode `npm start` de no
 ## Estrutura de pastas
 ```
 achados-if/
-├── *.html              páginas (login, cadastro, inicio, detalhes, cadastrar-item, meus-itens)
+├── *.html              páginas (login, cadastro, inicio, detalhes, cadastrar-item, meus-itens, caens, guia)
 ├── css/                estilos (global.css + um arquivo por página)
 ├── js/                 scripts do front-end (comum.js tem a função api() usada por todos)
 ├── imagens/            fotos dos itens de exemplo
@@ -75,12 +91,15 @@ achados-if/
 ### Modelo conceitual
 - Um **usuário** cadastra vários **itens**. Cada item pertence a um único usuário.
 - Um **usuário** pode ter várias **sessões** (um login em cada aparelho). Cada sessão pertence a um usuário.
+- Um **usuário** faz várias **reivindicações**, e um **item** pode receber várias reivindicações (N:N resolvida pela tabela `reivindicacoes`). A CAENS é um usuário com `perfil = 'caens'`.
 
 ### DER
 ```mermaid
 erDiagram
     USUARIOS ||--o{ ITENS : "cadastra"
     USUARIOS ||--o{ SESSOES : "possui"
+    USUARIOS ||--o{ REIVINDICACOES : "solicita"
+    ITENS ||--o{ REIVINDICACOES : "recebe"
 
     USUARIOS {
         INTEGER id PK
@@ -88,7 +107,19 @@ erDiagram
         TEXT matricula
         TEXT email UK
         TEXT senha_hash
+        TEXT perfil "usuario | caens"
         TEXT criado_em
+    }
+    REIVINDICACOES {
+        INTEGER id PK
+        INTEGER item_id FK
+        INTEGER usuario_id FK
+        TEXT tipo "dono | encontrei"
+        TEXT mensagem
+        TEXT status "pendente | aprovada | recusada | entregue"
+        TEXT resposta
+        TEXT criado_em
+        TEXT atualizado_em
     }
     ITENS {
         INTEGER id PK
@@ -111,9 +142,10 @@ erDiagram
 ```
 
 ### Modelo lógico
-- **usuarios** (<u>id</u>, nome, matricula, email *único*, senha_hash, criado_em)
+- **usuarios** (<u>id</u>, nome, matricula, email *único*, senha_hash, perfil, criado_em)
 - **itens** (<u>id</u>, titulo, situacao, categoria, local, data, descricao, foto, devolvido, *usuario_id* → usuarios.id, criado_em)
 - **sessoes** (<u>token</u>, *usuario_id* → usuarios.id, criado_em)
+- **reivindicacoes** (<u>id</u>, *item_id* → itens.id, *usuario_id* → usuarios.id, tipo, mensagem, status, resposta, criado_em, atualizado_em)
 
 As chaves estrangeiras usam `ON DELETE CASCADE`: se um usuário for removido, os itens e as sessões dele também são. O campo `situacao` tem um `CHECK` que só aceita `perdido` ou `encontrado`. O SQL completo está em [servidor/banco.js](servidor/banco.js).
 
@@ -132,6 +164,10 @@ As chaves estrangeiras usam `ON DELETE CASCADE`: se um usuário for removido, os
 | **Create** | POST | `/api/itens` | sim | Cadastra um item |
 | **Update** | PUT | `/api/itens/:id` | sim, só o dono | Edita o item ou marca como devolvido |
 | **Delete** | DELETE | `/api/itens/:id` | sim, só o dono | Exclui o item |
+| **Create** | POST | `/api/itens/:id/reivindicacoes` | sim | Reivindica o item (não vale para o próprio item nem para um item devolvido; um pedido em andamento por pessoa) |
+| **Read** | GET | `/api/reivindicacoes/minhas` | sim | Solicitações do usuário, com o status e a resposta da CAENS |
+| **Read** | GET | `/api/caens/reivindicacoes` | só CAENS | Painel: todas as solicitações (`?status=pendente` filtra) |
+| **Update** | PUT | `/api/caens/reivindicacoes/:id` | só CAENS | `{ acao: "aprovar" \| "recusar" \| "entregar", resposta }` |
 
 Os erros voltam como JSON `{ "erro": "mensagem" }`, com o status HTTP adequado (400, 401, 403, 404, 409).
 
@@ -149,9 +185,13 @@ Os erros voltam como JSON `{ "erro": "mensagem" }`, com o status HTTP adequado (
 | Dados inexistentes (id) | volta para a lista com aviso | `404 Item não encontrado` |
 | Acesso sem login / token inválido | redireciona para o login | `401 Acesso não autorizado` |
 | Alterar item de outro usuário | botões só aparecem nos próprios itens | `403` |
+| Reivindicar o próprio item | botão vira "Editar meu item" | `403` |
+| Reivindicar duas vezes o mesmo item | botão vira "Solicitação enviada" | `409` |
+| Reivindicação sem descrição (< 10 caracteres) | alerta | `400` |
+| Usuário comum no Painel CAENS | volta para o início | `403 Área restrita à CAENS` |
 
 - **Autenticação:** o login confere a senha com o hash guardado e gera um token aleatório de 64 caracteres, salvo na tabela `sessoes`.
-- **Autorização:** toda rota de itens exige o token. Editar e excluir só são permitidos ao dono do item.
+- **Autorização:** toda rota de itens exige o token. Editar e excluir só são permitidos ao dono do item. As rotas `/api/caens/...` exigem o perfil `caens`.
 - **Senhas:** nunca são guardadas em texto puro. O banco guarda `salt:hash` gerado com `scrypt`, e a comparação usa `timingSafeEqual`.
 - **Sessões/tokens:** o navegador guarda só o token (`localStorage`) e o envia no cabeçalho `Authorization`. O logout apaga o token do banco.
 - **XSS:** o texto digitado pelos usuários é escapado antes de virar HTML (`escaparHtml` em `js/comum.js`).
@@ -182,6 +222,17 @@ Testes automáticos em [testes/api.test.js](testes/api.test.js) (rodar com `npm 
 | 15 | Exclusão | ID existente | Registro excluído (200) | ✅ |
 | 16 | Exclusão | ID inexistente | "Item não encontrado" (404) | ✅ |
 | 17 | Logout | Usar o token depois de sair | Acesso negado (401) | ✅ |
+| 18 | Reivindicação | Reivindicar o próprio item | Negado (403) | ✅ |
+| 19 | Reivindicação | Descrição vazia | Exibir erro (400) | ✅ |
+| 20 | Reivindicação | Item de outra pessoa + descrição | Pedido pendente (201), item "Em análise" | ✅ |
+| 21 | Reivindicação | Mesmo item de novo | Exibir erro de duplicado (409) | ✅ |
+| 22 | Painel CAENS | Acesso por usuário comum | Negado (403) | ✅ |
+| 23 | Painel CAENS | Listar pendentes | Mostra o pedido | ✅ |
+| 24 | Painel CAENS | Confirmar entrega sem aprovar | Exibir erro (400) | ✅ |
+| 25 | Painel CAENS | Recusar sem motivo | Exibir erro (400) | ✅ |
+| 26 | Painel CAENS | Aprovar | Solicitante vê "Aprovada - retirar na Sala 104" | ✅ |
+| 27 | Painel CAENS | Confirmar entrega | Item devolvido, sai do catálogo, outros pedidos recusados | ✅ |
+| 28 | Reivindicação | Item já devolvido | Exibir erro (400) | ✅ |
 
 ---
 
@@ -202,5 +253,9 @@ Testes automáticos em [testes/api.test.js](testes/api.test.js) (rodar com `npm 
 1. Criar uma conta nova e mostrar as validações (e-mail inválido, senha curta, e-mail duplicado).
 2. Entrar com `aluno@if.edu.br` / `12345678`.
 3. Navegar pelo catálogo, usar a busca e os filtros, abrir os detalhes de um item.
-4. Cadastrar um item com foto (Create), editar (Update), marcar como devolvido e excluir (Delete).
-5. Sair e mostrar que as páginas internas pedem login de novo.
+4. Cadastrar um item com foto (Create), editar (Update) e excluir (Delete).
+5. Abrir a "Calculadora" (da servidora), clicar em **Reivindicar**, descrever e enviar. O item fica "Em análise na CAENS" e o pedido aparece em **Meus itens → Minhas solicitações**.
+6. Sair e entrar como **CAENS** (`caens@if.edu.br`). O menu mostra **Painel CAENS** com o contador. **Aprovar** o pedido.
+7. Entrar de novo como aluno: o pedido mostra "Aprovada - retirar na Sala 104".
+8. Como CAENS, **Confirmar entrega**: o item sai do catálogo e o pedido vira "Entregue".
+9. Sair e mostrar que as páginas internas pedem login de novo.
