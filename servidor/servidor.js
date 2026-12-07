@@ -377,8 +377,17 @@ app.use(function (err, req, res, next) {
 
 
 if (require.main === module) {
-    app.listen(PORTA, function () {
+    const servidor = app.listen(PORTA, function () {
         console.log('Achados IF rodando em http://localhost:' + PORTA);
+    });
+
+    servidor.on('error', function (err) {
+        if (err.code === 'EADDRINUSE') {
+            console.error('\nA porta ' + PORTA + ' já está em uso: o servidor provavelmente já está rodando em outro terminal.');
+            console.error('Abra http://localhost:' + PORTA + ' ou feche o outro terminal (Ctrl + C) e rode "npm start" de novo.\n');
+            process.exit(1);
+        }
+        throw err;
     });
 }
 
